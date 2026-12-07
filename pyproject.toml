@@ -1,0 +1,24 @@
+[project]
+name = "cultivos-ml"
+version = "0.1.0"
+description = "Add your description here"
+authors = [
+    { name = "JoseOlannn", email = "olanj3531@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "ipykernel>=7.4.0",
+    "nbconvert>=7.17.2",
+    "nbformat>=5.11.1",
+    "numpy>=2.5.5",
+    "pandas>=3.1.2",
+    "pillow>=13.0.0",
+    "plotly>=7.2.0",
+]
+
+[project.scripts]
+cultivos-ml = "cultivos_ml:main"
+
+[build-system]
+requires = ["uv_build>=0.12.23,<0.13.0"]
+build-backend = "uv_build"
