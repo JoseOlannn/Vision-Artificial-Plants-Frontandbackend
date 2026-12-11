@@ -1,0 +1,10 @@
+__pycache__/
+.pytest_cache/
+.test-media/
+.venv/
+.uv-cache/
+.env
+db.sqlite3*
+media/
+models/
+staticfiles/

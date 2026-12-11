@@ -2,11 +2,11 @@ import json
 import re
 from pathlib import Path
 
+from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from catalog.models import Condition, Crop
-from cultivos_ml.paths import OUTPUTS_DIR
 
 
 class Command(BaseCommand):
@@ -17,7 +17,7 @@ class Command(BaseCommand):
 
     @transaction.atomic
     def handle(self, *args, **options):
-        path = options["path"] or OUTPUTS_DIR / "class_mapping.json"
+        path = options["path"] or settings.BASE_DIR / "outputs" / "class_mapping.json"
         try:
             payload = json.loads(path.read_text(encoding="utf-8"))
             labels = payload["idx_to_label"]

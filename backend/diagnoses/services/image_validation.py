@@ -24,6 +24,9 @@ def validate_image(upload, *, max_upload_mb: int = 10, min_side: int = 64) -> Va
     try:
         with Image.open(BytesIO(raw)) as probe:
             image_format = probe.format
+            width, height = probe.size
+            if width * height > 32_000_000:
+                raise ImageValidationError("La imagen supera el límite de 32 megapíxeles.")
             probe.verify()
         with Image.open(BytesIO(raw)) as source:
             if image_format not in {"JPEG", "PNG", "WEBP"}:
@@ -31,7 +34,7 @@ def validate_image(upload, *, max_upload_mb: int = 10, min_side: int = 64) -> Va
             image = ImageOps.exif_transpose(source).convert("RGB")
     except ImageValidationError:
         raise
-    except (OSError, UnidentifiedImageError, ValueError) as error:
+    except (OSError, UnidentifiedImageError, ValueError, Image.DecompressionBombError) as error:
         raise ImageValidationError("No se pudo leer la imagen; verifica que el archivo sea válido.") from error
     if min(image.size) < min_side:
         raise ImageValidationError(

@@ -4,8 +4,7 @@ from pathlib import Path
 import dj_database_url
 from django.core.exceptions import ImproperlyConfigured
 
-BACKEND_DIR = Path(__file__).resolve().parents[1]
-BASE_DIR = BACKEND_DIR.parent
+BASE_DIR = Path(__file__).resolve().parents[1]
 
 DEBUG = os.environ.get("DJANGO_DEBUG", "false").lower() in {"1", "true", "yes"}
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY")
@@ -66,14 +65,22 @@ TEMPLATES = [
 ]
 WSGI_APPLICATION = "config.wsgi.application"
 
-DATABASES = {
-    "default": dj_database_url.config(
-        default=os.environ.get(
-            "DATABASE_URL", "postgres://cultivos:cultivos@db:5432/cultivos"
-        ),
-        conn_max_age=600,
-    )
-}
+database_url = os.environ.get("DATABASE_URL")
+postgres_host = os.environ.get("POSTGRES_HOST")
+if database_url:
+    database = dj_database_url.parse(database_url, conn_max_age=600)
+elif postgres_host:
+    database = {
+        "ENGINE": "django.db.backends.postgresql",
+        "HOST": postgres_host,
+        "NAME": os.environ["POSTGRES_DB"],
+        "USER": os.environ["POSTGRES_USER"],
+        "PASSWORD": os.environ["POSTGRES_PASSWORD"],
+        "CONN_MAX_AGE": 600,
+    }
+else:
+    database = {"ENGINE": "django.db.backends.sqlite3", "NAME": BASE_DIR / "db.sqlite3"}
+DATABASES = {"default": database}
 
 AUTH_USER_MODEL = "accounts.User"
 AUTH_PASSWORD_VALIDATORS = [
@@ -89,11 +96,11 @@ USE_I18N = True
 USE_TZ = True
 
 STATIC_URL = "static/"
-STATIC_ROOT = BACKEND_DIR / "staticfiles"
-MEDIA_ROOT = Path(os.environ.get("MEDIA_ROOT", BACKEND_DIR / "media")).expanduser()
+STATIC_ROOT = BASE_DIR / "staticfiles"
+MEDIA_ROOT = Path(os.environ.get("MEDIA_ROOT", BASE_DIR / "media")).expanduser()
 MEDIA_URL = "/media/"
 MODEL_DIR = Path(
-    os.environ.get("MODEL_DIR", BASE_DIR / "models" / "smoke-mobilenetv3")
+    os.environ.get("MODEL_DIR", BASE_DIR / "models")
 ).expanduser()
 DIAGNOSIS_CONFIDENCE_THRESHOLD = float(
     os.environ.get("DIAGNOSIS_CONFIDENCE_THRESHOLD", "0.60")
@@ -104,6 +111,24 @@ CORS_ALLOWED_ORIGINS = [
     for origin in os.environ.get("CORS_ALLOWED_ORIGINS", "").split(",")
     if origin.strip()
 ]
+VERDIA_WEB_URL = os.environ.get("VERDIA_WEB_URL", "http://localhost:3000").rstrip("/")
+email_backend = os.environ.get(
+    "DJANGO_EMAIL_BACKEND",
+    "django.core.mail.backends.console.EmailBackend" if DEBUG else "django.core.mail.backends.smtp.EmailBackend",
+)
+MAILERS = {"default": {"BACKEND": email_backend}}
+if email_backend == "django.core.mail.backends.smtp.EmailBackend":
+    MAILERS["default"]["OPTIONS"] = {
+        "host": os.environ.get("DJANGO_EMAIL_HOST", "localhost"),
+        "port": int(os.environ.get("DJANGO_EMAIL_PORT", "587")),
+        "username": os.environ.get("DJANGO_EMAIL_HOST_USER", ""),
+        "password": os.environ.get("DJANGO_EMAIL_HOST_PASSWORD", ""),
+        "use_tls": os.environ.get("DJANGO_EMAIL_USE_TLS", "true").lower() in {"1", "true", "yes"},
+        "timeout": 10,
+    }
+DEFAULT_FROM_EMAIL = os.environ.get("DJANGO_FROM_EMAIL", "Verdia <verdia@localhost>")
+PASSWORD_RESET_TIMEOUT = 3600
+SIMPLE_JWT = {"CHECK_REVOKE_TOKEN": True}
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 REST_FRAMEWORK = {
@@ -112,6 +137,7 @@ REST_FRAMEWORK = {
     ],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
+    "DEFAULT_THROTTLE_RATES": {"password_reset_request": "5/hour", "password_reset_confirm": "15/hour"},
     "PAGE_SIZE": 20,
     "EXCEPTION_HANDLER": "config.exceptions.spanish_exception_handler",
 }

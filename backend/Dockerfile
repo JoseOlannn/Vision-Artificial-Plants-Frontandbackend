@@ -1,26 +1,27 @@
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1 \
-    PYTHONPATH=/app/backend:/app/src \
-    UV_PROJECT_ENVIRONMENT=/app/.venv
+    PYTHONUNBUFFERED=1
 
 WORKDIR /app
-RUN pip install --no-cache-dir uv
-
-COPY pyproject.toml uv.lock README.md ./
-COPY src ./src
-COPY backend ./backend
-COPY outputs/class_mapping.json ./outputs/class_mapping.json
-
-ARG WITH_TRAINING=false
-RUN if [ "$WITH_TRAINING" = "true" ]; then \
-        uv sync --frozen --no-default-groups --group backend --group train --no-install-project; \
+ARG WITH_TENSORFLOW=false
+COPY requirements.txt requirements-model.txt ./
+RUN if [ "$WITH_TENSORFLOW" = "true" ]; then \
+      pip install --no-cache-dir -r requirements-model.txt; \
     else \
-        uv sync --frozen --no-default-groups --group backend --no-install-project; \
+      pip install --no-cache-dir -r requirements.txt; \
     fi
 
-ENV PATH="/app/.venv/bin:$PATH"
-WORKDIR /app/backend
+RUN groupadd --system verdia && useradd --system --gid verdia verdia \
+    && mkdir -p /app/media && chown verdia:verdia /app/media
+COPY manage.py ./
+COPY accounts ./accounts
+COPY catalog ./catalog
+COPY config ./config
+COPY diagnoses ./diagnoses
+COPY farms ./farms
+COPY outputs/class_mapping.json ./outputs/class_mapping.json
+
+USER verdia
 EXPOSE 8000
-CMD ["python", "manage.py", "runserver", "0.0.0.0:8000"]
+CMD ["python", "manage.py", "runserver", "0.0.0.0:8000", "--noreload"]

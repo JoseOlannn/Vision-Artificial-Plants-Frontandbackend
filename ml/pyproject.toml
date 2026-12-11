@@ -1,0 +1,35 @@
+[project]
+name = "cultivos-ml"
+version = "0.1.0"
+description = "EDA, limpieza de datos y entrenamiento de modelos para cultivos"
+authors = [
+    { name = "JoseOlannn", email = "olanj3531@gmail.com" }
+]
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "ipykernel>=7.4.0",
+    "nbconvert>=7.17.2",
+    "nbformat>=5.11.1",
+    "numpy>=2.5.5",
+    "pandas>=3.1.2",
+    "pillow>=13.0.0",
+    "plotly>=7.2.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.4.2",
+    "ruff>=0.14.9",
+]
+train = [
+    "tensorflow>=2.20.0",
+    "scikit-learn>=1.7.2",
+    "pyyaml>=6.0.3",
+]
+
+[build-system]
+requires = ["uv_build>=0.12.23,<0.13.0"]
+build-backend = "uv_build"
+
+[tool.ruff]
+extend-exclude = ["notebooks/eda_datasets_cultivos.ipynb", "**/migrations/*.py"]

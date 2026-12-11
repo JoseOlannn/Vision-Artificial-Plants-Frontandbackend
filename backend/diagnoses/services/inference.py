@@ -1,10 +1,17 @@
 import json
+import logging
 from functools import lru_cache
+from importlib.util import find_spec
 from pathlib import Path
 
 import numpy as np
 from django.conf import settings
 from PIL import Image, ImageOps
+
+from catalog.models import Condition
+from diagnoses.models import Diagnosis
+
+logger = logging.getLogger(__name__)
 
 
 class InferenceUnavailable(RuntimeError):
@@ -28,6 +35,15 @@ def _load_model(model_dir: str):
 
 def model_is_loaded() -> bool:
     return _load_model.cache_info().currsize > 0
+
+
+def model_is_configured() -> bool:
+    model_dir = settings.MODEL_DIR
+    return (
+        (model_dir / "model.keras").is_file()
+        and (model_dir / "metadata.json").is_file()
+        and find_spec("tensorflow") is not None
+    )
 
 
 def _prepare_image(image_path: str | Path) -> np.ndarray:
@@ -75,3 +91,28 @@ def predict_image(image_path: str | Path) -> dict:
         "model_run": metadata.get("run_name", ""),
         "model_is_smoke": is_smoke,
     }
+
+
+def evaluate_diagnosis(diagnosis: Diagnosis) -> None:
+    diagnosis.error_message = ""
+    try:
+        result = predict_image(diagnosis.image.path)
+    except InferenceUnavailable:
+        diagnosis.status = Diagnosis.Status.PENDING_MODEL
+        diagnosis.error_message = "El modelo todavía no está disponible."
+    except Exception:
+        logger.exception("Falló la inferencia para la imagen %s", diagnosis.image.name)
+        diagnosis.status = Diagnosis.Status.FAILED
+        diagnosis.error_message = "No fue posible procesar la imagen."
+    else:
+        condition = Condition.objects.filter(unified_label=result["label"]).first()
+        diagnosis.status = (
+            Diagnosis.Status.NEEDS_REVIEW
+            if result["model_is_smoke"] or condition is None
+            else result["status"]
+        )
+        diagnosis.predicted_condition = condition
+        diagnosis.confidence = result["confidence"]
+        diagnosis.top_k = result["top_k"]
+        diagnosis.model_run = result["model_run"]
+        diagnosis.model_is_smoke = result["model_is_smoke"]

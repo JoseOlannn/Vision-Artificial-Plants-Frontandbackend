@@ -1,3 +1,4 @@
+from django.core.validators import URLValidator
 from django.db import models
 
 
@@ -25,3 +26,18 @@ class Condition(models.Model):
 
     def __str__(self):
         return self.name_es or self.unified_label
+
+
+class Recommendation(models.Model):
+    condition = models.ForeignKey(Condition, on_delete=models.CASCADE, related_name="recommendations")
+    title = models.CharField(max_length=150)
+    guidance = models.TextField()
+    source_title = models.CharField(max_length=180)
+    source_url = models.URLField(max_length=500, validators=[URLValidator(schemes=["https", "http"])])
+    active = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ("pk",)
+
+    def __str__(self):
+        return self.title

@@ -1,117 +1,69 @@
-# Visión Artificial para Cultivos
+# Verdia
 
-Proyecto para auditar imágenes de hojas, preparar un manifiesto reproducible, entrenar clasificadores con TensorFlow/Keras y ofrecer una API Django de apoyo a la revisión. La API no sustituye el diagnóstico de una persona especialista.
+Verdia reúne la interfaz Next.js en `frontend/` y la API de Django REST Framework en `backend/`. La API y el frontend se ejecutan como servicios separados dentro del mismo proyecto.
 
 ## Estructura
 
-- `notebooks/eda_datasets_cultivos.ipynb`: análisis exploratorio y reglas de limpieza originales.
-- `notebooks/entrenamiento_colab.ipynb`: flujo de entrenamiento en Google Colab, con markdown en español.
-- `src/cultivos_ml/paths.py`: rutas configurables para datos, salidas, modelos y datos procesados.
-- `src/cultivos_ml/cleaning.py`: implementación de la limpieza determinista de la Sección 8.
-- `src/cultivos_ml/preprocessing.py` y `scripts/prepare_images.py`: conversión a JPEG RGB de 256 × 256.
-- `src/cultivos_ml/training/`: carga de datos, entrenamiento, evaluación, calibración y exportación Keras.
-- `backend/`: API REST Django con cuentas, catálogo, fincas, parcelas y diagnósticos.
-- `outputs/class_mapping.json`: mapeo versionado de 93 clases.
+| Ruta | Uso |
+| --- | --- |
+| `compose.yaml` | Frontend, API y PostgreSQL en Docker |
+| `backend/` | API Django, migraciones, pruebas y catálogo de inicio |
+| `frontend/` | Interfaz Next.js y recursos gráficos |
+| `frontend/docs/` | Documento del proyecto y reporte técnico |
+| `ml/` | Preparación de datos, notebooks, entrenamiento e historial original |
 
-Los datasets, imágenes procesadas, modelos, medios, archivos `.env` y CSV grandes se mantienen fuera de Git.
+## Arranque con Docker
 
-## Entorno
+Abre Docker Desktop y ejecuta estos comandos desde la raíz de `verdia`.
 
-Se requiere Python 3.12 y `uv`:
-
-```bash
-uv sync --all-groups
-uv run python -m ipykernel install --user --name cultivos-uv --display-name "Python (Cultivos uv)"
+```powershell
+docker compose up --build --wait
+docker compose ps
 ```
 
-Las rutas se configuran por variables de entorno. Por omisión, `CULTIVOS_DIR` apunta a la raíz del repositorio:
+Abre [Verdia](http://localhost:3000). Django está disponible en [el endpoint de estado](http://127.0.0.1:8001/api/v1/health). PostgreSQL se comunica con Django por la red interna. La base y las fotos se guardan en volúmenes de Docker.
 
-```bash
-export CULTIVOS_DIR="$PWD"
-export CULTIVOS_DATASETS_DIR="$HOME/datasets/full"
-export CULTIVOS_OUTPUTS_DIR="$PWD/outputs"
-export CULTIVOS_PROCESSED_DIR="$PWD/datasets_processed"
-export CULTIVOS_MODELS_DIR="$PWD/models"
+Si necesitas cambiar los puertos o los valores locales de PostgreSQL, copia `.env.example` a `.env` en la raíz. Para detener la aplicación y conservar los datos, ejecuta `docker compose down`.
+
+## Arranque en Windows sin Docker
+
+Instala Node.js, Python 3.12 y `uv`. Abre dos terminales de PowerShell en la carpeta `verdia`.
+
+En la primera terminal, inicia Django.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\backend\start.ps1
 ```
 
-## EDA, limpieza y preparación
+El script instala las dependencias, aplica las migraciones, carga el catálogo e inicia la API en `http://127.0.0.1:8001/api/v1`. Usa SQLite local de forma predeterminada. Para usar PostgreSQL, define `DATABASE_URL` antes de iniciar el script.
 
-Con los datasets disponibles en la estructura descrita por el notebook:
+En la segunda terminal, inicia Next.js.
 
-```bash
-uv run python scripts/build_metadata.py --workers 8
-uv run python scripts/build_clean_manifest.py
-uv run python scripts/prepare_images.py
+```powershell
+cd frontend
+npm.cmd ci
+npm.cmd run dev
 ```
 
-`build_metadata.py` guarda `rel_path` relativo al directorio de datasets; los procesos posteriores resuelven las imágenes a partir de esa ruta, no de un `abs_path` local. La limpieza conserva las reglas y el orden de la Sección 8 del notebook. El preprocesamiento aplica orientación EXIF, RGB, resize y recorte central a 256 × 256 y JPEG de calidad 92. La normalización para el modelo ocurre dentro de las aplicaciones Keras.
+Abre [Verdia](http://localhost:3000). **Comenzar** lleva al panel y pide iniciar sesión si hace falta. Para usar otra instancia de Django, copia `frontend/.env.example` a `frontend/.env.local` y ajusta `VERDIA_API_URL`.
 
-### Diferencia de inventario PlantDoc
+## Modelo y diagnósticos pendientes
 
-Los resultados guardados del EDA registran 75.423 filas, incluidas 2.576 imágenes PlantDoc; la ejecución local encontró 75.425 filas y 2.578 PlantDoc. La diferencia de dos archivos corresponde a estos archivos adicionales del inventario local, ambos en `train/`:
+El flujo de carga e historial funciona aunque el modelo no esté disponible. Cada foto válida se guarda con el estado `pending_model` hasta que se procese. Para conectarlo, instala TensorFlow en el entorno de Django con una versión compatible con los artefactos y coloca `model.keras` y `metadata.json` en `backend/models/` o en la carpeta indicada mediante `MODEL_DIR`. El directorio necesita las etiquetas y el umbral del modelo correspondiente.
 
-- `PlantDoc/train/Corn leaf blight/corn-stalk-rot-leaf-symptoms-F1.jpg.jpeg` (`corn__northern_leaf_blight`)
-- `PlantDoc/train/Tomato Septoria leaf spot/tomatofactsheet.png.png` (`tomato__septoria_leaf_spot`)
+Con Docker, usa `backend/models/` y configura `VERDIA_WITH_TENSORFLOW=true` en el `.env` de la raíz. Después reconstruye la API con `docker compose up --build -d backend`. Puedes reprocesar fotos pendientes con `docker compose exec backend python manage.py reprocess_diagnoses --limit 100`.
 
-El inventario local contiene 2.576 archivos `.jpg` y además estos dos archivos `.jpeg`/`.png`; el indexador reconoce esas extensiones. Por la discrepancia de inventario, la limpieza local retuvo 74.508 imágenes y excluyó 917, frente a 74.502 retenidas y 921 excluidas en el EDA guardado. La tabla de splits local (columnas test/train/val) es:
+Una vez verificado el modelo, puedes recuperar análisis pendientes de forma manual desde `backend/`.
 
-| Dataset | Test | Train | Val |
-|---|---:|---:|---:|
-| PlantDoc | 232 | 2.081 | 0 |
-| PlantVillage | 10.706 | 39.086 | 4.471 |
-| PlantWild | 3.642 | 12.503 | 1.787 |
-
-El mapeo de nombres e índices sigue siendo de 93 clases y la lista de 35 clases compartidas es igual a la guardada. Sin embargo, al regenerar en memoria el mapeo con los metadatos locales, los pesos de entrenamiento difieren en 22 clases (diferencia máxima de 0,0007 por el redondeo de los pesos). Se conservó sin cambios el `outputs/class_mapping.json` versionado y no se volvió a ejecutar el EDA; sus salidas guardadas se mantienen intactas.
-
-## Entrenamiento TensorFlow/Keras
-
-Para entrenamiento local completo:
-
-```bash
-uv run --group train python -m cultivos_ml.training.train \
-  --config configs/train_mobilenetv3.yaml \
-  --run-name mobilenetv3
+```powershell
+$env:DJANGO_DEBUG = "true"
+.\.venv\Scripts\python.exe manage.py reprocess_diagnoses --limit 100
 ```
 
-El flujo también incluye configuración EfficientNetB0, calibración de temperatura, evaluación por dominio, métricas selectivas y exportación Keras/TFLite. El límite opcional `--max-images-per-class` es para pruebas *smoke*, no para estimar rendimiento. Para Colab, primero genera un paquete de datos:
+Las recomendaciones se administran en Django bajo `Recommendation`. Cada entrada requiere una condición, una orientación, un título de fuente y su URL. La aplicación muestra únicamente entradas publicadas para resultados elegibles.
 
-```bash
-uv run python scripts/package_for_colab.py
-```
+En desarrollo, los enlaces para recuperar la contraseña aparecen en la terminal de Django o en `docker compose logs backend`. Esta configuración de Compose es para uso local. Para desplegar, configura HTTPS, un servidor WSGI o ASGI de producción, `VERDIA_WEB_URL`, un `DJANGO_SECRET_KEY` propio y las variables del proveedor de correo.
 
-Después, sube `outputs/datasets_processed.zip` a Google Drive y sigue `notebooks/entrenamiento_colab.ipynb`. El cuaderno no guarda salidas ejecutadas.
+## Verificación
 
-**Aún no existen métricas de rendimiento de un entrenamiento completo.** El modelo disponible en `models/smoke-mobilenetv3` se entrenó con datos limitados y está marcado `is_smoke: true`; sus métricas no representan rendimiento real y la API lo enruta siempre a revisión.
-
-## API Django
-
-Para ejecutar Django con PostgreSQL aislado, crea `.env` desde `.env.example` y reemplaza los valores de ejemplo por claves locales. Docker Compose usa un contenedor y volumen propios, sin conectarse al contenedor ni a las bases de datos existentes del servicio `agrovision-postgres`. Expone PostgreSQL en `localhost:5433` y la API en `http://localhost:8001`:
-
-```bash
-docker compose up --build
-```
-
-Endpoints principales:
-
-- `POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `POST /api/v1/auth/refresh`, `GET/PATCH /api/v1/auth/me`
-- `GET /api/v1/crops`, `GET /api/v1/conditions?crop=tomato`
-- CRUD autenticado y limitado por propietario para `/api/v1/farms/` y `/api/v1/plots/`
-- `POST/GET /api/v1/diagnoses`, `GET /api/v1/diagnoses/<id>`, `GET /api/v1/diagnoses/<id>/image`, `POST /api/v1/diagnoses/<id>/feedback`
-- `GET /api/v1/expert/queue`, `POST /api/v1/expert/reviews`
-- `GET /api/v1/health`
-
-Si no se instala TensorFlow o no existe `MODEL_DIR/model.keras`, una carga válida queda en estado `pending_model`, sin generar una predicción ficticia. Las imágenes se verifican, orientan, convierten a RGB y re-guardan como JPEG para retirar metadatos EXIF.
-
-## Licencias de los datasets
-
-Respeta la licencia y atribución de cada fuente al descargar, redistribuir o usar los datos:
-
-- [PlantVillage](https://github.com/spMohanty/PlantVillage-Dataset): CC BY-SA 3.0.
-- [PlantDoc](https://github.com/pratikkayal/PlantDoc-Dataset): CC BY 4.0.
-- [PlantWild v1](https://huggingface.co/datasets/uqtwei2/PlantWild): CC BY-NC-ND 4.0; **uso no comercial** y sin redistribuir derivados salvo lo permitido por su licencia.
-
-Verifica los términos y avisos de atribución publicados por cada fuente antes de distribuir un modelo o conjunto derivado.
-
-## Contribuir y verificar
-
-Consulta [CONTRIBUTING.md](CONTRIBUTING.md) para el flujo de ramas, pruebas y desarrollo. La integración continua ejecuta Ruff, pytest y valida ambos notebooks.
+Desde `backend/`, instala `requirements-test.txt` con `uv pip install -r requirements-test.txt` dentro del entorno local y ejecuta `.\.venv\Scripts\python.exe -m pytest`. Desde `frontend/`, ejecuta `npm.cmd run lint` y `npm.cmd run build`.

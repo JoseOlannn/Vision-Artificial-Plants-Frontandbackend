@@ -1,3 +1,4 @@
+from django.urls import reverse
 from rest_framework import serializers
 
 from diagnoses.models import Diagnosis, ExpertReview, Feedback
@@ -6,6 +7,7 @@ DISCLAIMER = "Herramienta de apoyo: no sustituye el diagnóstico de un ingeniero
 
 
 class DiagnosisSerializer(serializers.ModelSerializer):
+    image = serializers.SerializerMethodField()
     predicted_label = serializers.CharField(
         source="predicted_condition.unified_label", read_only=True, allow_null=True
     )
@@ -37,6 +39,13 @@ class DiagnosisSerializer(serializers.ModelSerializer):
 
     def get_disclaimer(self, obj):
         return DISCLAIMER
+
+    def get_image(self, obj):
+        if not obj.image:
+            return None
+        url = reverse("diagnosis-image", kwargs={"pk": obj.pk})
+        request = self.context.get("request")
+        return request.build_absolute_uri(url) if request else url
 
     def get_final_condition(self, obj):
         return (

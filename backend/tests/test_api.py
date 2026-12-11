@@ -3,11 +3,13 @@ import subprocess
 import sys
 from io import BytesIO
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from accounts.models import User
-from catalog.models import Condition, Crop
+from catalog.models import Condition, Crop, Recommendation
 from diagnoses.models import Diagnosis
 from diagnoses.services.image_validation import ImageValidationError, validate_image
 from diagnoses.services.inference import InferenceUnavailable, _load_model
@@ -47,6 +49,13 @@ def expert(db):
 @pytest.fixture
 def api_client():
     return APIClient()
+
+
+@pytest.fixture(autouse=True)
+def isolate_media(settings):
+    with TemporaryDirectory(prefix="verdia-test-media-") as directory:
+        settings.MEDIA_ROOT = Path(directory)
+        yield
 
 
 def condition(label="apple__healthy", *, index=1):
@@ -100,6 +109,47 @@ def test_authentication_errors_are_spanish(api_client):
     assert response.data == {"mensaje": "Se requiere autenticación."}
 
 
+@pytest.mark.django_db
+def test_password_reset_issues_single_use_link(api_client, producer, mailoutbox):
+    response = api_client.post("/api/v1/auth/password-reset", {"email": producer.email}, format="json")
+    assert response.status_code == 200
+    assert len(mailoutbox) == 1
+    link = next(line for line in mailoutbox[0].body.splitlines() if "/reset-password?" in line)
+    query = parse_qs(urlsplit(link).query)
+    payload = {"uid": query["uid"][0], "token": query["token"][0], "password": "Nueva-segura-9482"}
+    endpoint = "/api/v1/auth/password-reset/confirm"
+    assert api_client.post(endpoint, payload, format="json").status_code == 200
+    assert api_client.post(endpoint, payload, format="json").status_code == 400
+    producer.refresh_from_db()
+    assert producer.check_password(payload["password"])
+
+
+@pytest.mark.django_db
+def test_recommendations_require_a_result_and_published_sources(api_client, producer):
+    condition_record = condition()
+    diagnosis = Diagnosis.objects.create(user=producer, predicted_condition=condition_record)
+    recommendation = Recommendation.objects.create(
+        condition=condition_record,
+        title="Ejemplo de orientación",
+        guidance="Texto de ejemplo para la prueba.",
+        source_title="Fuente de prueba",
+        source_url="https://example.test/reference",
+    )
+    api_client.force_authenticate(producer)
+    endpoint = f"/api/v1/diagnoses/{diagnosis.pk}/recommendations"
+    assert api_client.get(endpoint).data == {"state": "pending_result", "items": []}
+    diagnosis.status = Diagnosis.Status.COMPLETED
+    diagnosis.save()
+    assert api_client.get(endpoint).data == {"state": "unavailable", "items": []}
+    recommendation.active = True
+    recommendation.save()
+    published = api_client.get(endpoint).data
+    assert published["state"] == "available"
+    assert published["items"][0]["source_url"] == recommendation.source_url
+    api_client.force_authenticate(User.objects.create_user(email="other@example.test"))
+    assert api_client.get(endpoint).status_code == 404
+
+
 @pytest.mark.parametrize(
     ("query", "field"),
     [
@@ -143,7 +193,7 @@ def test_secret_key_is_required_when_debug_is_disabled():
 
 @pytest.mark.django_db
 def test_catalog_command_loads_all_mapping_classes(api_client):
-    repo_root = Path(__file__).resolve().parents[2]
+    repo_root = Path(__file__).resolve().parents[1]
     call_command("load_class_mapping", str(repo_root / "outputs/class_mapping.json"))
     assert Condition.objects.count() == 93
     api_client.force_authenticate(User.objects.create_user(email="catalog@example.test"))
@@ -202,7 +252,7 @@ def test_rgba_png_is_reencoded_as_rgb_jpeg_without_exif():
 def test_missing_model_returns_pending_model_and_disclaimer(api_client, producer):
     api_client.force_authenticate(producer)
     with patch(
-        "diagnoses.views.predict_image",
+        "diagnoses.services.inference.predict_image",
         side_effect=InferenceUnavailable("No hay un modelo publicado disponible."),
     ):
         response = api_client.post(
@@ -237,7 +287,7 @@ def test_prediction_status_and_smoke_model_route_to_review(
         "model_run": "smoke-test",
         "model_is_smoke": smoke,
     }
-    with patch("diagnoses.views.predict_image", return_value=result):
+    with patch("diagnoses.services.inference.predict_image", return_value=result):
         response = api_client.post(
             "/api/v1/diagnoses",
             {"image": image_upload()},
@@ -322,8 +372,7 @@ def test_expert_review_confirms_matching_condition(api_client, producer, expert)
 @pytest.mark.django_db
 def test_smoke_model_predicts_a_real_processed_image(settings):
     pytest.importorskip("tensorflow")
-    repo_root = Path(__file__).resolve().parents[2]
-    settings.MODEL_DIR = repo_root / "models" / "smoke-mobilenetv3"
+    repo_root = Path(__file__).resolve().parents[1]
     manifest = repo_root / "outputs" / "processed_manifest.csv"
     if not (settings.MODEL_DIR / "model.keras").is_file() or not manifest.is_file():
         pytest.skip("No están presentes el modelo smoke y el manifiesto procesado.")
