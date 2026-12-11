@@ -1,0 +1,27 @@
+run_name: mobilenetv3
+output_dir: models
+seed: 42
+
+model:
+  backbone: MobileNetV3Large
+  image_size: 224
+  weights: imagenet
+  dropout: 0.3
+  finetune_unfreeze_fraction: 0.3
+
+training:
+  batch_size: 64
+  epochs_head: 3
+  epochs_finetune: 10
+  lr_head: 0.001
+  lr_finetune: 0.0001
+  finetune_schedule: cosine
+  label_smoothing: 0.1
+  mixed_precision_gpu_only: true
+
+data:
+  processed_manifest: outputs/processed_manifest.csv
+  processed_dir: null
+  max_images_per_class_train: null
+  max_images_per_class_eval: null
+  confidence_threshold: 0.60
