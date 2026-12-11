@@ -28,6 +28,7 @@ datasets_processed/
 models/
 backend/media/
 backend/db.sqlite3
+.test-media/
 
 # Large regenerable CSV manifests (>40 MB, contain local absolute paths)
 outputs/*.csv

@@ -40,3 +40,6 @@ backend = [
 [build-system]
 requires = ["uv_build>=0.12.23,<0.13.0"]
 build-backend = "uv_build"
+
+[tool.ruff]
+extend-exclude = ["notebooks/eda_datasets_cultivos.ipynb", "**/migrations/*.py"]
