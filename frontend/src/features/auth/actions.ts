@@ -4,18 +4,19 @@ import { redirect } from "next/navigation";
 import { apiError, clearSession, djangoFetch, jsonBody, setSession } from "../../services/django";
 import type { FormMessage } from "../../types/verdia";
 
-async function signIn(email: string, password: string) {
+async function signIn(email: string, password: string, animate: boolean): Promise<FormMessage> {
   const response = await djangoFetch("/auth/login", {
     method: "POST",
     ...jsonBody({ email, password }),
   });
   if (!response.ok) return { message: await apiError(response) };
   await setSession(await response.json());
+  if (animate) return { message: "", success: true };
   redirect("/dashboard");
 }
 
 export async function login(_previous: FormMessage, data: FormData): Promise<FormMessage> {
-  return signIn(String(data.get("email") ?? "").trim(), String(data.get("password") ?? ""));
+  return signIn(String(data.get("email") ?? "").trim(), String(data.get("password") ?? ""), data.get("animate_success") === "yes");
 }
 
 export async function register(_previous: FormMessage, data: FormData): Promise<FormMessage> {
@@ -34,7 +35,7 @@ export async function register(_previous: FormMessage, data: FormData): Promise<
     }),
   });
   if (!response.ok) return { message: await apiError(response) };
-  return signIn(email, password);
+  return signIn(email, password, data.get("animate_success") === "yes");
 }
 
 export async function logout() {

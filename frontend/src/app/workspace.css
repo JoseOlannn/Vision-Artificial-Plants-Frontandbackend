@@ -1,42 +1,11 @@
-.auth-shell {
-  display: grid;
-  grid-template-columns: minmax(18rem, 42%) 1fr;
-  min-height: 100svh;
-  background: var(--paper);
-  color: var(--ink);
-  color-scheme: light;
-}
-.auth-photo {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: space-between;
-  min-height: 26rem;
-  padding: clamp(1.5rem, 5vw, 4.5rem);
-  background:
-    linear-gradient(165deg, #0a190ed0, #12261836 45%, #0b170cf0),
-    url("/images/backgrounds/verdia-canopy.webp") center / cover;
-  color: var(--paper);
-}
-.auth-photo > p {
-  max-width: 10ch;
-  margin: 0;
-  font: 500 clamp(2.4rem, 5.4vw, 5.9rem) / .99 var(--serif);
-  letter-spacing: -.07em;
-}
-.auth-content { display: grid; place-items: center; padding: clamp(2.5rem, 7vw, 6rem) var(--gutter); }
-.auth-inner { width: min(100%, 28rem); }
-.auth-inner h1, .workspace-main h1 {
+.workspace-main h1 {
   margin: 0;
   color: #1b301e;
   font: 530 clamp(2.8rem, 6.7vw, 5.65rem) / .98 var(--serif);
   letter-spacing: -.073em;
   overflow-wrap: anywhere;
 }
-.auth-inner h1 { font-size: clamp(2.7rem, 5.5vw, 4.7rem); }
 .workspace-intro { max-width: 39rem; margin: 1rem 0 1.6rem; color: #455743; line-height: 1.65; }
-.auth-switch { margin: 1.5rem 0 0; color: #445341; font-size: .9rem; }
-.auth-switch a, .workspace-form + a { color: #285337; text-decoration: underline; text-underline-offset: .2em; }
 
 .workspace-shell { min-height: 100svh; background: #f2f2e8; color: var(--ink); color-scheme: light; }
 .workspace-header { background: #172b1a; color: var(--paper); }
@@ -180,9 +149,7 @@
 .recommendation-list p { white-space: pre-line; }
 
 @media (max-width: 760px) {
-  .auth-shell, .analysis-grid, .about-grid { grid-template-columns: 1fr; }
-  .auth-photo { min-height: 5.2rem; padding: 1.35rem var(--gutter); }
-  .auth-photo > p { display: none; }
+  .analysis-grid, .about-grid { grid-template-columns: 1fr; }
   .workspace-nav { flex-wrap: wrap; gap: .75rem; }
   .workspace-nav nav { order: 2; flex-basis: 100%; justify-content: flex-start; column-gap: 1rem; }
   .workspace-heading { flex-wrap: wrap; }

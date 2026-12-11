@@ -1,16 +1,7 @@
 import type { ReactNode } from "react";
-import { VerdiaBrand } from "../../components/layout/verdia-brand";
+import { AuthScene } from "../../features/auth/auth-scene";
+import "./auth.css";
 
 export default function AuthLayout({ children }: { children: ReactNode }) {
-  return (
-    <main className="auth-shell">
-      <aside className="auth-photo">
-        <VerdiaBrand />
-        <p>Visión artificial<br />para el campo.</p>
-      </aside>
-      <div className="auth-content">
-        <div className="auth-inner">{children}</div>
-      </div>
-    </main>
-  );
+  return <AuthScene>{children}</AuthScene>;
 }
