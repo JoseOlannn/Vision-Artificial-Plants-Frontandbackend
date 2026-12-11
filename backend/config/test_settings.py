@@ -1,3 +1,7 @@
+import os
+
+os.environ.setdefault("DJANGO_SECRET_KEY", "clave-local-solo-para-pruebas-django")
+
 from .settings import *
 
 DATABASES = {

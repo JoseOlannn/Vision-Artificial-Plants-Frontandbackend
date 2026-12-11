@@ -9,6 +9,7 @@ class DiagnosisSerializer(serializers.ModelSerializer):
     predicted_label = serializers.CharField(
         source="predicted_condition.unified_label", read_only=True, allow_null=True
     )
+    final_condition = serializers.SerializerMethodField()
     plot_name = serializers.CharField(source="plot.name", read_only=True, allow_null=True)
     disclaimer = serializers.SerializerMethodField()
 
@@ -22,6 +23,7 @@ class DiagnosisSerializer(serializers.ModelSerializer):
             "status",
             "predicted_condition",
             "predicted_label",
+            "final_condition",
             "confidence",
             "top_k",
             "model_run",
@@ -35,6 +37,13 @@ class DiagnosisSerializer(serializers.ModelSerializer):
 
     def get_disclaimer(self, obj):
         return DISCLAIMER
+
+    def get_final_condition(self, obj):
+        return (
+            obj.expert_reviews.order_by("-created_at", "-pk")
+            .values_list("final_condition_id", flat=True)
+            .first()
+        )
 
 
 class FeedbackSerializer(serializers.ModelSerializer):

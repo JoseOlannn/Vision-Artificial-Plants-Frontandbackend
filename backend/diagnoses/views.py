@@ -6,6 +6,7 @@ from django.conf import settings
 from django.db.models import Q
 from django.http import FileResponse
 from rest_framework import generics, status
+from rest_framework.exceptions import ValidationError
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
@@ -25,6 +26,19 @@ from diagnoses.services.inference import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _positive_query_integer(request, name, default):
+    value = request.query_params.get(name)
+    if value is None:
+        return default
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError) as error:
+        raise ValidationError({name: "Debe ser un número entero mayor que cero."}) from error
+    if parsed < 1:
+        raise ValidationError({name: "Debe ser un número entero mayor que cero."})
+    return parsed
 
 
 class HealthView(APIView):
@@ -71,8 +85,8 @@ class DiagnosisListCreateView(APIView):
 
     def get(self, request):
         queryset = self.get_queryset()
-        page = int(request.query_params.get("page", "1"))
-        page_size = min(int(request.query_params.get("page_size", "20")), 100)
+        page = _positive_query_integer(request, "page", 1)
+        page_size = min(_positive_query_integer(request, "page_size", 20), 100)
         start = max(0, (page - 1) * page_size)
         results = queryset[start : start + page_size]
         return Response(
@@ -215,5 +229,4 @@ class ExpertReviewCreateView(generics.CreateAPIView):
             if diagnosis.predicted_condition_id == review.final_condition_id
             else Diagnosis.ValidationStatus.CORRECTED
         )
-        diagnosis.predicted_condition = review.final_condition
-        diagnosis.save(update_fields=("validation_status", "predicted_condition"))
+        diagnosis.save(update_fields=("validation_status",))

@@ -1,3 +1,6 @@
+import os
+import subprocess
+import sys
 from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
@@ -95,6 +98,47 @@ def test_authentication_errors_are_spanish(api_client):
     response = api_client.get("/api/v1/diagnoses")
     assert response.status_code == 401
     assert response.data == {"mensaje": "Se requiere autenticación."}
+
+
+@pytest.mark.parametrize(
+    ("query", "field"),
+    [
+        ("page=invalid", "page"),
+        ("page=0", "page"),
+        ("page=-1", "page"),
+        ("page_size=invalid", "page_size"),
+        ("page_size=0", "page_size"),
+        ("page_size=-1", "page_size"),
+    ],
+)
+@pytest.mark.django_db
+def test_history_rejects_invalid_pagination_in_spanish(api_client, producer, query, field):
+    api_client.force_authenticate(producer)
+    response = api_client.get(f"/api/v1/diagnoses?{query}")
+    assert response.status_code == 400
+    assert response.data["mensaje"] == "Los datos enviados no son válidos."
+    assert field in response.data["detalles"]
+
+
+def test_secret_key_is_required_when_debug_is_disabled():
+    backend_dir = Path(__file__).resolve().parents[1]
+    environment = os.environ.copy()
+    environment.pop("DJANGO_SECRET_KEY", None)
+    environment.pop("DJANGO_SETTINGS_MODULE", None)
+    environment["DJANGO_DEBUG"] = "false"
+    environment["PYTHONPATH"] = str(backend_dir)
+
+    result = subprocess.run(
+        [sys.executable, "-c", "import config.settings"],
+        cwd=backend_dir,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode != 0
+    assert "ImproperlyConfigured" in result.stderr
+    assert "DJANGO_SECRET_KEY" in result.stderr
 
 
 @pytest.mark.django_db
@@ -224,6 +268,7 @@ def test_history_filters_feedback_and_expert_review_flow(api_client, producer, e
     history = api_client.get("/api/v1/diagnoses?status=needs_review&search=apple")
     assert history.data["count"] == 1
     assert history.data["results"][0]["id"] == own.id
+    assert history.data["results"][0]["final_condition"] is None
     assert api_client.get(f"/api/v1/diagnoses/{other.diagnoses.first().id}").status_code == 404
     feedback = api_client.post(
         f"/api/v1/diagnoses/{own.id}/feedback",
@@ -243,7 +288,34 @@ def test_history_filters_feedback_and_expert_review_flow(api_client, producer, e
     assert review.status_code == 201
     own.refresh_from_db()
     assert own.validation_status == Diagnosis.ValidationStatus.CORRECTED
-    assert own.predicted_condition_id == corrected.id
+    assert own.predicted_condition_id == predicted.id
+    diagnosis = api_client.get(f"/api/v1/diagnoses/{own.id}").data
+    assert diagnosis["predicted_condition"] == predicted.id
+    assert diagnosis["final_condition"] == corrected.id
+
+
+@pytest.mark.django_db
+def test_expert_review_confirms_matching_condition(api_client, producer, expert):
+    predicted = condition(index=2)
+    diagnosis = Diagnosis.objects.create(
+        user=producer,
+        image="diagnoses/confirmed.jpg",
+        status=Diagnosis.Status.NEEDS_REVIEW,
+        predicted_condition=predicted,
+    )
+    api_client.force_authenticate(expert)
+    response = api_client.post(
+        "/api/v1/expert/reviews",
+        {"diagnosis": diagnosis.id, "final_condition": predicted.id},
+        format="json",
+    )
+    assert response.status_code == 201
+    diagnosis.refresh_from_db()
+    assert diagnosis.validation_status == Diagnosis.ValidationStatus.CONFIRMED
+    assert diagnosis.predicted_condition_id == predicted.id
+    serialized = api_client.get(f"/api/v1/diagnoses/{diagnosis.id}").data
+    assert serialized["predicted_condition"] == predicted.id
+    assert serialized["final_condition"] == predicted.id
 
 
 @pytest.mark.integration
