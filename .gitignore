@@ -24,6 +24,10 @@ Thumbs.db
 # Raw datasets & archives (multi-GB)
 datasets/
 *.zip
+datasets_processed/
+models/
+backend/media/
+backend/db.sqlite3
 
 # Large regenerable CSV manifests (>40 MB, contain local absolute paths)
 outputs/*.csv

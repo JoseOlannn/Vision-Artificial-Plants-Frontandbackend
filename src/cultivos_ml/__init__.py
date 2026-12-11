@@ -1,2 +1,1 @@
-def main() -> None:
-    print("Hello from cultivos-ml!")
+"""Herramientas de análisis y aprendizaje automático para cultivos."""

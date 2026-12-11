@@ -1,7 +1,7 @@
 [project]
 name = "cultivos-ml"
 version = "0.1.0"
-description = "Add your description here"
+description = "EDA, limpieza de datos y entrenamiento de modelos para cultivos"
 authors = [
     { name = "JoseOlannn", email = "olanj3531@gmail.com" }
 ]
@@ -16,8 +16,26 @@ dependencies = [
     "plotly>=7.2.0",
 ]
 
-[project.scripts]
-cultivos-ml = "cultivos_ml:main"
+[dependency-groups]
+dev = [
+    "pytest>=8.4.2",
+    "pytest-django>=4.11.1",
+    "ruff>=0.14.9",
+]
+train = [
+    "tensorflow>=2.20.0",
+    "scikit-learn>=1.7.2",
+    "pyyaml>=6.0.3",
+]
+backend = [
+    "django>=5.2.8",
+    "djangorestframework>=3.16.1",
+    "djangorestframework-simplejwt>=5.5.1",
+    "django-cors-headers>=4.9.0",
+    "dj-database-url>=3.0.1",
+    "psycopg[binary]>=3.2.12",
+    "pillow>=13.0.0",
+]
 
 [build-system]
 requires = ["uv_build>=0.12.23,<0.13.0"]
