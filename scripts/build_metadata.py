@@ -12,6 +12,7 @@ Extrae por cada imagen (multihilo, 100% pandas/numpy/PIL):
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import os
@@ -20,17 +21,14 @@ import time
 import warnings
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
 from PIL import Image
 
-warnings.filterwarnings("ignore")
+from cultivos_ml.paths import DATASETS_DIR, OUTPUTS_DIR
 
-CULTIVOS_DIR = Path(r"C:\Users\jose.olan\Documents\Cultivos")
-DATASETS_DIR = CULTIVOS_DIR / "datasets"
-OUTPUTS_DIR = CULTIVOS_DIR / "outputs"
+warnings.filterwarnings("ignore")
 
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".jfif"}
 
@@ -38,7 +36,7 @@ IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".jfif"}
 # 1. Armonización explícita de taxonomía (raw_class -> (crop, condition, is_healthy))
 # =============================================================================
 
-PLANTVILLAGE_MAP: Dict[str, Tuple[str, str, bool]] = {
+PLANTVILLAGE_MAP: dict[str, tuple[str, str, bool]] = {
     "Apple___Apple_scab": ("apple", "scab", False),
     "Apple___Black_rot": ("apple", "black_rot", False),
     "Apple___Cedar_apple_rust": ("apple", "rust", False),
@@ -79,7 +77,7 @@ PLANTVILLAGE_MAP: Dict[str, Tuple[str, str, bool]] = {
     "Tomato___Tomato_Yellow_Leaf_Curl_Virus": ("tomato", "yellow_leaf_curl_virus", False),
 }
 
-PLANTDOC_MAP: Dict[str, Tuple[str, str, bool]] = {
+PLANTDOC_MAP: dict[str, tuple[str, str, bool]] = {
     "Apple leaf": ("apple", "healthy", True),
     "Apple rust leaf": ("apple", "rust", False),
     "Apple Scab Leaf": ("apple", "scab", False),
@@ -110,7 +108,7 @@ PLANTDOC_MAP: Dict[str, Tuple[str, str, bool]] = {
     "Tomato two spotted spider mites leaf": ("tomato", "spider_mites", False),
 }
 
-PLANTWILD_OVERRIDES: Dict[str, Tuple[str, str, bool]] = {
+PLANTWILD_OVERRIDES: dict[str, tuple[str, str, bool]] = {
     "apple black rot": ("apple", "black_rot", False),
     "apple leaf": ("apple", "healthy", True),
     "apple mosaic virus": ("apple", "mosaic_virus", False),
@@ -146,7 +144,7 @@ PLANTWILD_OVERRIDES: Dict[str, Tuple[str, str, bool]] = {
 }
 
 
-def harmonize_class(dataset: str, raw_class: str) -> Tuple[str, str, bool, str]:
+def harmonize_class(dataset: str, raw_class: str) -> tuple[str, str, bool, str]:
     """Devuelve (crop, condition, is_healthy, unified_label)."""
     if dataset == "PlantVillage":
         crop, cond, healthy = PLANTVILLAGE_MAP[raw_class]
@@ -175,12 +173,12 @@ def harmonize_class(dataset: str, raw_class: str) -> Tuple[str, str, bool, str]:
 # =============================================================================
 
 
-def _load_plantvillage_records() -> List[dict]:
+def _load_plantvillage_records() -> list[dict]:
     pv_root = DATASETS_DIR / "PlantVillage"
     color_root = pv_root / "raw" / "color"
 
     # Splits oficiales
-    split_lookup: Dict[str, str] = {}
+    split_lookup: dict[str, str] = {}
     for split_name, fname in [("train", "color_train.txt"), ("test", "color_test.txt")]:
         sp_file = pv_root / "splits" / fname
         if sp_file.exists():
@@ -192,12 +190,12 @@ def _load_plantvillage_records() -> List[dict]:
 
     # Mapa de hojas físicas (leaf_id) para auditoría de data leakage
     leaf_map_path = pv_root / "leaf_grouping" / "leaf-map.json"
-    leaf_map: Dict[str, List[str]] = {}
+    leaf_map: dict[str, list[str]] = {}
     if leaf_map_path.exists():
         with open(leaf_map_path, "r", encoding="utf-8") as f:
             leaf_map = json.load(f)
 
-    records: List[dict] = []
+    records: list[dict] = []
     for cls_dir in sorted(color_root.iterdir()):
         if not cls_dir.is_dir():
             continue
@@ -239,12 +237,12 @@ def _load_plantvillage_records() -> List[dict]:
     return records
 
 
-def _load_plantwild_records() -> List[dict]:
+def _load_plantwild_records() -> list[dict]:
     pw_root = DATASETS_DIR / "PlantWild" / "plantwild"
     img_root = pw_root / "images"
     mode_map = {"0": "test", "1": "train", "2": "val"}
 
-    split_lookup: Dict[str, str] = {}
+    split_lookup: dict[str, str] = {}
     tv_file = pw_root / "trainval.txt"
     if tv_file.exists():
         with open(tv_file, "r", encoding="utf-8") as f:
@@ -254,7 +252,7 @@ def _load_plantwild_records() -> List[dict]:
                     rel_img, _, mode = parts
                     split_lookup[rel_img.replace("\\", "/")] = mode_map.get(mode, "unassigned")
 
-    records: List[dict] = []
+    records: list[dict] = []
     for cls_dir in sorted(img_root.iterdir()):
         if not cls_dir.is_dir():
             continue
@@ -283,9 +281,9 @@ def _load_plantwild_records() -> List[dict]:
     return records
 
 
-def _load_plantdoc_records() -> List[dict]:
+def _load_plantdoc_records() -> list[dict]:
     pd_root = DATASETS_DIR / "PlantDoc"
-    records: List[dict] = []
+    records: list[dict] = []
     for split_name in ("train", "test"):
         split_dir = pd_root / split_name
         if not split_dir.exists():
@@ -385,7 +383,7 @@ def _inspect_image(rec: dict) -> dict:
         out["contrast"] = round(float(gray_64.std()), 2)
         out["blur_score"] = round(_laplacian_variance(gray_64), 2)
         out["dhash"] = _compute_dhash_hex(dhash_arr)
-    except Exception:
+    except Exception:  # noqa: BLE001
         out["file_size_kb"] = 0.0
         out["md5"] = ""
         out["width"] = 0
@@ -412,7 +410,7 @@ def _inspect_image(rec: dict) -> dict:
 def build_master_metadata(
     force_rebuild: bool = False,
     max_workers: int = 16,
-    output_csv: Optional[Path] = None,
+    output_csv: Path | None = None,
 ) -> pd.DataFrame:
     """Construye (o carga desde caché) outputs/metadata_master.csv."""
     OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
@@ -432,7 +430,7 @@ def build_master_metadata(
     print(f"      Total indexado: {len(records):,} imágenes", flush=True)
 
     print(f"[2/3] Extrayendo metadatos visuales, MD5 y dHash ({max_workers} hilos)...", flush=True)
-    rows: List[dict] = []
+    rows: list[dict] = []
     with ThreadPoolExecutor(max_workers=max_workers) as ex:
         for i, res in enumerate(ex.map(_inspect_image, records), start=1):
             rows.append(res)
@@ -462,5 +460,26 @@ def build_master_metadata(
     return df
 
 
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Construye el catálogo de metadatos de los datasets de cultivos."
+    )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Ignora la caché y vuelve a inspeccionar todas las imágenes.",
+    )
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=16,
+        help="Número de hilos para inspeccionar imágenes (predeterminado: 16).",
+    )
+    args = parser.parse_args()
+    if args.workers < 1:
+        parser.error("--workers debe ser mayor que cero.")
+    build_master_metadata(force_rebuild=args.force, max_workers=args.workers)
+
+
 if __name__ == "__main__":
-    build_master_metadata(force_rebuild=True)
+    main()
