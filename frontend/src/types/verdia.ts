@@ -10,6 +10,7 @@ export type DiagnosisStatus = "pending_model" | "completed" | "needs_review" | "
 
 export type Diagnosis = {
   id: number;
+  image: string | null;
   plot_name: string | null;
   status: DiagnosisStatus;
   predicted_label: string | null;
@@ -28,6 +29,15 @@ export type DiagnosisPage = {
   page: number;
   page_size: number;
   results: Diagnosis[];
+};
+
+export type DiagnosisSummary = {
+  total: number;
+  completed: number;
+  needs_review: number;
+  pending_model: number;
+  active_weeks: number;
+  weeks: { week: string; count: number }[];
 };
 
 export type Plot = { id: number; name: string };

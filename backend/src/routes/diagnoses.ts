@@ -3,10 +3,11 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { type Request, Router } from "express";
 import multer from "multer";
+import sharp from "sharp";
 import { z } from "zod";
 import type { AppConfig } from "../config/env.js";
 import type { DbClient } from "../db/client.js";
-import { createAuthMiddleware, requireRole } from "../middleware/auth.js";
+import { type AuthenticatedUser, createAuthMiddleware, requireRole } from "../middleware/auth.js";
 import { ImageValidationError, validateImage } from "../services/imageValidation.js";
 import { type PredictFn, evaluateDiagnosis } from "../services/inference.js";
 import { DomainBadRequestError, NotFoundError, ValidationError } from "../utils/errors.js";
@@ -111,12 +112,53 @@ const historyQuerySchema = z.object({
   page_size: positiveQueryInt(2_147_483_647).default(20),
   plot: positiveQueryInt(9_007_199_254_740_991).optional(),
   status: z.enum(["pending_model", "completed", "needs_review", "failed"]).optional(),
+  resolved: z.literal("true").optional(),
   validation_status: z.enum(["unreviewed", "confirmed", "corrected"]).optional(),
   crop: z.string().trim().max(120).optional(),
   search: z.string().trim().max(160).optional(),
   date_from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha inválida (YYYY-MM-DD).").optional(),
   date_to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha inválida (YYYY-MM-DD).").optional(),
 });
+
+const summaryQuerySchema = z.object({ weeks: z.enum(["4", "8", "12"]).default("8") });
+
+function ownerScope(user: AuthenticatedUser) {
+  return user.role === "experto" || user.role === "admin" ? null : user.id;
+}
+
+const DIAGNOSIS_SUMMARY = `
+WITH bounds AS (
+  SELECT date_trunc('week', CURRENT_TIMESTAMP AT TIME ZONE 'America/Mexico_City') AS newest
+), scoped AS (
+  SELECT status, validation_status,
+         date_trunc('week', created_at AT TIME ZONE 'America/Mexico_City') AS week
+  FROM diagnoses
+  WHERE ($1::bigint IS NULL OR user_id = $1)
+), totals AS (
+  SELECT count(*)::int AS total,
+         count(*) FILTER (WHERE status = 'completed' OR validation_status IN ('confirmed', 'corrected'))::int AS completed,
+         count(*) FILTER (WHERE status = 'needs_review' AND validation_status = 'unreviewed')::int AS needs_review,
+         count(*) FILTER (WHERE status = 'pending_model')::int AS pending_model,
+         count(DISTINCT week)::int AS active_weeks
+  FROM scoped
+), periods AS (
+  SELECT newest - step.n * interval '1 week' AS week
+  FROM bounds CROSS JOIN generate_series(0, $2::int - 1) AS step(n)
+), activity AS (
+  SELECT scoped.week, count(*)::int AS count
+  FROM scoped JOIN periods USING (week)
+  GROUP BY scoped.week
+)
+SELECT totals.*, series.weeks
+FROM totals
+CROSS JOIN LATERAL (
+  SELECT jsonb_agg(
+    jsonb_build_object('week', to_char(periods.week, 'YYYY-MM-DD'), 'count', coalesce(activity.count, 0))
+    ORDER BY periods.week
+  ) AS weeks
+  FROM periods LEFT JOIN activity USING (week)
+) AS series
+`;
 
 const uploadOptionsSchema = z.object({
   plot_id: z.preprocess(
@@ -163,13 +205,17 @@ export function createDiagnosesRouter(
       const whereParts: string[] = [];
       const values: unknown[] = [];
 
-      if (user.role !== "experto" && user.role !== "admin") {
-        values.push(user.id);
+      const owner = ownerScope(user);
+      if (owner !== null) {
+        values.push(owner);
         whereParts.push(`d.user_id = $${values.length}`);
       }
       if (params.status) {
         values.push(params.status);
         whereParts.push(`d.status = $${values.length}`);
+      }
+      if (params.resolved) {
+        whereParts.push("(d.status = 'completed' OR d.validation_status IN ('confirmed', 'corrected'))");
       }
       if (params.validation_status) {
         values.push(params.validation_status);
@@ -185,16 +231,17 @@ export function createDiagnosesRouter(
       }
       if (params.date_from) {
         values.push(params.date_from);
-        whereParts.push(`d.created_at::date >= $${values.length}::date`);
+        whereParts.push(`d.created_at >= ($${values.length}::date::timestamp AT TIME ZONE 'America/Mexico_City')`);
       }
       if (params.date_to) {
         values.push(params.date_to);
-        whereParts.push(`d.created_at::date <= $${values.length}::date`);
+        whereParts.push(`d.created_at < (($${values.length}::date + 1)::timestamp AT TIME ZONE 'America/Mexico_City')`);
       }
       if (params.search) {
         values.push(`%${params.search}%`);
         whereParts.push(
-          `(c.unified_label ILIKE $${values.length} OR p.name ILIKE $${values.length})`,
+          `(c.unified_label ILIKE $${values.length} OR c.name_es ILIKE $${values.length}
+            OR cr.name_es ILIKE $${values.length} OR p.name ILIKE $${values.length})`,
         );
       }
 
@@ -228,6 +275,16 @@ export function createDiagnosesRouter(
         page_size: pageSize,
         results: rowsRes.rows.map((row) => serializeDiagnosis(row, req)),
       });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.get("/diagnoses/summary", requireAuth, async (req, res, next) => {
+    try {
+      const { weeks } = parseOrThrow(summaryQuerySchema, req.query);
+      const result = await db.query(DIAGNOSIS_SUMMARY, [ownerScope(req.user!), Number(weeks)]);
+      res.json(result.rows[0]);
     } catch (error) {
       next(error);
     }
@@ -384,6 +441,12 @@ export function createDiagnosesRouter(
 
       res.setHeader("Content-Type", "image/jpeg");
       res.setHeader("Content-Disposition", `inline; filename="${path.basename(absPath)}"`);
+      res.setHeader("Cache-Control", "private, no-store");
+      if (req.query.size === "thumbnail") {
+        const thumbnail = await sharp(absPath).resize(144, 108, { fit: "cover" }).jpeg({ quality: 75 }).toBuffer();
+        res.send(thumbnail);
+        return;
+      }
       res.sendFile(absPath);
     } catch (error) {
       next(error);

@@ -1,25 +1,15 @@
-import Link from "next/link";
 import type { ReactNode } from "react";
-import { VerdiaBrand } from "../../components/layout/verdia-brand";
-import { logout } from "../../features/auth/actions";
+import { WorkspaceHeader } from "../../components/layout/workspace-header";
 import { getAccount } from "../../services/django";
 
 export default async function ProtectedLayout({ children }: { children: ReactNode }) {
   const account = await getAccount();
+  const names = [account?.first_name.trim(), account?.last_name.trim()].filter(Boolean);
+  const initials = names.map((name) => Array.from(name ?? "")[0]).join("").toLocaleUpperCase("es-MX")
+    || account?.email[0]?.toLocaleUpperCase("es-MX") || "V";
   return (
-    <div className="workspace-shell">
-      <header className="workspace-header">
-        <div className="workspace-nav">
-          <VerdiaBrand />
-          <nav aria-label="Navegación de Verdia">
-            <Link href="/dashboard">Panel</Link>
-            <Link href="/analysis/new">Nuevo análisis</Link>
-            <Link href="/history">Historial</Link>
-            <Link href="/profile">Perfil</Link>
-          </nav>
-          <form action={logout}><button className="logout-button" type="submit">Cerrar sesión</button></form>
-        </div>
-      </header>
+    <div className="workspace-shell workspace-private">
+      <WorkspaceHeader name={names.join(" ") || "Mi cuenta"} initials={initials} />
       <main className="workspace-main">
         {account ? children : (
           <>

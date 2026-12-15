@@ -299,6 +299,39 @@ describe("Verdia Node.js API", () => {
     }
   });
 
+  it("summarizes complete weeks and keeps producers' figures scoped to their own analyses", async () => {
+    const { app } = createApp(db, { config });
+    const producer = await createUser("panel@example.test");
+    const other = await createUser("otro-panel@example.test");
+    const expert = await createUser("revision-panel@example.test", "experto");
+    await db.query(
+      `INSERT INTO diagnoses (user_id, image_path, status, validation_status, created_at)
+       VALUES ($1, 'one.jpg', 'pending_model', 'unreviewed', CURRENT_TIMESTAMP),
+              ($1, 'two.jpg', 'needs_review', 'confirmed', CURRENT_TIMESTAMP - interval '1 week'),
+              ($1, 'three.jpg', 'needs_review', 'unreviewed', CURRENT_TIMESTAMP - interval '2 weeks'),
+              ($1, 'old.jpg', 'failed', 'unreviewed', CURRENT_TIMESTAMP - interval '15 weeks'),
+              ($2, 'other.jpg', 'completed', 'unreviewed', CURRENT_TIMESTAMP)`,
+      [producer.id, other.id],
+    );
+
+    const url = "/api/v1/diagnoses/summary?weeks=4";
+    expect((await request(app).get(url)).status).toBe(401);
+    const { access } = await loginAs(app, producer.email);
+    const summary = await request(app).get(url).set("Authorization", `Bearer ${access}`);
+    expect(summary.status).toBe(200);
+    expect(summary.body).toMatchObject({ total: 4, completed: 1, pending_model: 1, needs_review: 1, active_weeks: 4 });
+    expect(summary.body.weeks.map(({ count }: { count: number }) => count)).toEqual([0, 1, 1, 1]);
+    expect(summary.body.weeks.map(({ week }: { week: string }) => week)).toEqual(
+      [...summary.body.weeks].map(({ week }: { week: string }) => week).sort(),
+    );
+    const resolved = await request(app).get("/api/v1/diagnoses?resolved=true").set("Authorization", `Bearer ${access}`);
+    expect(resolved.body.count).toBe(1);
+    expect(resolved.body.results[0].validation_status).toBe("confirmed");
+    const expertAccess = (await loginAs(app, expert.email)).access;
+    const expertSummary = await request(app).get(url).set("Authorization", `Bearer ${expertAccess}`);
+    expect(expertSummary.body.total).toBe(5);
+  });
+
   it("catalog seeding loads all 93 classes and filters crops/conditions", async () => {
     const { app } = createApp(db, { config });
     const count = await seedCatalog(db, path.join(BACKEND_ROOT, "outputs", "class_mapping.json"));

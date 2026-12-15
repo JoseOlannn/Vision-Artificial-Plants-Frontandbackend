@@ -203,7 +203,7 @@ export function createFarmsRouter(db: DbClient, config: AppConfig): Router {
          FROM plots p
          JOIN farms f ON f.id = p.farm_id
          ${whereClause}
-         ORDER BY p.name ASC
+         ORDER BY p.name ASC, p.id ASC
          LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
         listParams,
       );
@@ -212,6 +212,7 @@ export function createFarmsRouter(db: DbClient, config: AppConfig): Router {
         count: Number(countRes.rows[0]?.count ?? 0),
         next: null,
         previous: null,
+        page_size: pageSize,
         results: rowsRes.rows,
       });
     } catch (error) {

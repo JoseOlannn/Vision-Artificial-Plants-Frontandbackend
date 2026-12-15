@@ -1,7 +1,7 @@
 import type { Diagnosis, DiagnosisStatus } from "../../types/verdia";
 
 export const diagnosisStatuses: Record<DiagnosisStatus, string> = {
-  pending_model: "Modelo no disponible",
+  pending_model: "Modelo pendiente",
   completed: "Análisis completado",
   needs_review: "Requiere revisión",
   failed: "Procesamiento fallido",
