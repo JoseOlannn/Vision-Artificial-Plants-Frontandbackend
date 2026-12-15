@@ -1,13 +1,7 @@
+node_modules
+dist
 .env
-.env.*
-.venv
-.uv-cache
-.pytest_cache
-.test-media
-**/__pycache__
-**/*.pyc
-db.sqlite3*
+.env.local
+.pglite-data
 media
 models
-staticfiles
-tests

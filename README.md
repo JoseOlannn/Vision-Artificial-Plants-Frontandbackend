@@ -1,43 +1,95 @@
-# Verdia
+# Verdia — Visión Artificial para Cultivos
 
-Verdia reúne la interfaz Next.js en `frontend/` y la API de Django REST Framework en `backend/`. La API y el frontend se ejecutan como servicios separados dentro del mismo proyecto.
+Verdia es una plataforma para el registro, diagnóstico visual preliminar y seguimiento agronómico de enfermedades foliares en cultivos. Reúne la interfaz web en **Next.js 16** (`frontend/`) y la API REST en **Node.js + Express + TypeScript + PostgreSQL** (`backend/`), conectada por HTTP al servicio de inferencia ONNX del repositorio [Vision-Artificial-Plants](https://github.com/JoseOlannn/Vision-Artificial-Plants).
 
-## Estructura
+## Arquitectura general
 
-| Ruta | Uso |
-| --- | --- |
-| `compose.yaml` | Frontend, API y PostgreSQL en Docker |
-| `backend/` | API Django, migraciones, pruebas y catálogo de inicio |
-| `frontend/` | Interfaz Next.js y recursos gráficos |
-| `frontend/docs/` | Documento del proyecto y reporte técnico |
-| `ml/` | Preparación de datos, notebooks, entrenamiento e historial original |
-
-## Arranque con Docker
-
-Abre Docker Desktop y ejecuta estos comandos desde la raíz de `verdia`.
-
-```powershell
-docker compose up --build --wait
-docker compose ps
+```mermaid
+flowchart LR
+  User["Navegador"] --> Frontend["Frontend Next.js 16 (:3000)"]
+  Frontend -->|"HTTP /api/v1 + JWT"| Backend["Backend Node.js Express (:8001)"]
+  Backend -->|"pg.Pool / SSL"| DB["PostgreSQL / Supabase"]
+  Backend -.->|"Opcional POST /predict"| ML["Servicio ML ONNX (ML_API_URL)"]
+  Backend -->|"Archivo JPEG normalizado"| Media["Almacenamiento local (MEDIA_ROOT)"]
 ```
 
-Abre [Verdia](http://localhost:3000). Django está disponible en [el endpoint de estado](http://127.0.0.1:8001/api/v1/health). PostgreSQL se comunica con Django por la red interna. La base y las fotos se guardan en volúmenes de Docker.
+## Estructura del repositorio
 
-Si necesitas cambiar los puertos o los valores locales de PostgreSQL, copia `.env.example` a `.env` en la raíz. Para detener la aplicación y conservar los datos, ejecuta `docker compose down`.
+| Ruta | Contenido | Documentación |
+| --- | --- | --- |
+| `frontend/` | Interfaz web Next.js 16 + React 19 (SSR, auth por cookies HttpOnly, panel e historial) | [frontend/README.md](frontend/README.md) |
+| `backend/` | API REST Express/TypeScript, validación de imágenes (`sharp`), esquema SQL y pruebas Vitest | [backend/README.md](backend/README.md) |
+| `docs/` | Arquitectura de base de datos (Supabase/PostgreSQL) y contrato completo de la API | [docs/DATABASE.md](docs/DATABASE.md) · [docs/API.md](docs/API.md) |
+| `compose.yaml` | Orquestación Docker de `db` (PostgreSQL 16), `backend` y `frontend` | — |
 
-## Arranque en Windows sin Docker
+## Requisitos previos
 
-Instala Node.js, Python 3.12 y `uv`. Abre dos terminales de PowerShell en la carpeta `verdia`.
+- **Node.js 22+** y `npm` (verificado con Node 24 / npm 11).
+- Opcional: **PostgreSQL / Supabase** mediante `DATABASE_URL` (si no se define en desarrollo, el backend usa **PGlite** local embebido automáticamente en `backend/.pglite-data`).
+- Opcional: **Docker Desktop** para levantar todo con `compose.yaml`.
+- Opcional: el repositorio del modelo [Vision-Artificial-Plants](https://github.com/JoseOlannn/Vision-Artificial-Plants) (`api/`) para servir `model.onnx` + `model_meta.json` por HTTP en `ML_API_URL=http://127.0.0.1:8002`.
 
-En la primera terminal, inicia Django.
+## Configuración de variables de entorno
+
+> **Importante:** Nunca subas archivos `.env` ni `.env.local` al repositorio; ya están ignorados en `.gitignore`.
+
+### 1. Backend (`backend/.env.local`)
+
+Copia [backend/.env.example](backend/.env.example) a `backend/.env.local` y configura tu conexión a base de datos:
+
+- **Con Supabase (recomendado en Windows/IPv4):** en el panel de Supabase ve a **Connect → Direct (Connection string) → URI → Method: Session pooler** (puerto `5432`) y configura:
+  ```env
+  PORT=8001
+  HOST=127.0.0.1
+  NODE_ENV=development
+  APP_DEBUG=true
+  JWT_SECRET=cambia-esta-clave-en-produccion
+
+  DATABASE_URL=postgresql://postgres.<tu-ref>:TU_PASSWORD@aws-0-<region>.pooler.supabase.com:5432/postgres
+  DATABASE_SSL=true
+
+  CORS_ALLOWED_ORIGINS=http://localhost:3000
+  VERDIA_WEB_URL=http://localhost:3000
+  ```
+- **Sin base externa en desarrollo local:** omite o deja vacío `DATABASE_URL`; el backend iniciará con **PGlite** (PostgreSQL real en proceso) guardando datos en `backend/.pglite-data/`.
+- **Conexión con el modelo ML (`model.onnx` + `model_meta.json`) por API:** define `ML_API_URL=http://127.0.0.1:8002` (y `ML_API_KEY` si aplica) apuntando al servicio `api/` de `Vision-Artificial-Plants`. Mientras esté vacío o sin artefactos, las fotos válidas se guardan como `pending_model` para reprocesarlas después con `npm.cmd run reprocess`.
+
+### 2. Frontend (`frontend/.env.local`)
+
+Solo necesitas crear `frontend/.env.local` a partir de [frontend/.env.example](frontend/.env.example) si el backend corre en una URL distinta a `http://127.0.0.1:8001/api/v1`:
+
+```env
+VERDIA_API_URL=http://127.0.0.1:8001/api/v1
+```
+
+## Cómo abrir y ejecutar en Windows (sin Docker)
+
+Abre **dos terminales** en PowerShell desde la raíz del proyecto:
+
+### Terminal 1 — Backend (puerto `8001`)
+
+Opción rápida con el script incluido:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\backend\start.ps1
 ```
 
-El script instala las dependencias, aplica las migraciones, carga el catálogo e inicia la API en `http://127.0.0.1:8001/api/v1`. Usa SQLite local de forma predeterminada. Para usar PostgreSQL, define `DATABASE_URL` antes de iniciar el script.
+O paso a paso:
 
-En la segunda terminal, inicia Next.js.
+```powershell
+cd backend
+npm.cmd install
+npm.cmd run migrate
+npm.cmd run seed:catalog
+npm.cmd run build
+npm.cmd run start
+```
+
+> Para recarga automática en desarrollo puedes usar `npm.cmd run dev` en lugar de `npm.cmd run build` + `npm.cmd run start`.
+
+Verifica que respondió en [http://127.0.0.1:8001/api/v1/health](http://127.0.0.1:8001/api/v1/health) (`{"status":"ok",...}`).
+
+### Terminal 2 — Frontend (puerto `3000`)
 
 ```powershell
 cd frontend
@@ -45,25 +97,40 @@ npm.cmd ci
 npm.cmd run dev
 ```
 
-Abre [Verdia](http://localhost:3000). **Comenzar** lleva al panel y pide iniciar sesión si hace falta. Para usar otra instancia de Django, copia `frontend/.env.example` a `frontend/.env.local` y ajusta `VERDIA_API_URL`.
+Abre [http://localhost:3000](http://localhost:3000). Desde ahí puedes ir a `/register` para crear tu cuenta, iniciar sesión en `/login` y subir imágenes en `/analysis/new`.
 
-## Modelo y diagnósticos pendientes
+## Arranque con Docker
 
-El flujo de carga e historial funciona aunque el modelo no esté disponible. Cada foto válida se guarda con el estado `pending_model` hasta que se procese. Para conectarlo, instala TensorFlow en el entorno de Django con una versión compatible con los artefactos y coloca `model.keras` y `metadata.json` en `backend/models/` o en la carpeta indicada mediante `MODEL_DIR`. El directorio necesita las etiquetas y el umbral del modelo correspondiente.
-
-Con Docker, usa `backend/models/` y configura `VERDIA_WITH_TENSORFLOW=true` en el `.env` de la raíz. Después reconstruye la API con `docker compose up --build -d backend`. Puedes reprocesar fotos pendientes con `docker compose exec backend python manage.py reprocess_diagnoses --limit 100`.
-
-Una vez verificado el modelo, puedes recuperar análisis pendientes de forma manual desde `backend/`.
+Si prefieres levantar PostgreSQL 16, Backend y Frontend en contenedores:
 
 ```powershell
-$env:DJANGO_DEBUG = "true"
-.\.venv\Scripts\python.exe manage.py reprocess_diagnoses --limit 100
+docker compose up --build --wait
+docker compose ps
 ```
 
-Las recomendaciones se administran en Django bajo `Recommendation`. Cada entrada requiere una condición, una orientación, un título de fuente y su URL. La aplicación muestra únicamente entradas publicadas para resultados elegibles.
+Copia [.env.example](.env.example) a `.env` en la raíz si quieres cambiar puertos (`VERDIA_FRONTEND_PORT`, `VERDIA_BACKEND_PORT`), credenciales locales o `ML_API_URL`. Para detener conservando volúmenes: `docker compose down`.
 
-En desarrollo, los enlaces para recuperar la contraseña aparecen en la terminal de Django o en `docker compose logs backend`. Esta configuración de Compose es para uso local. Para desplegar, configura HTTPS, un servidor WSGI o ASGI de producción, `VERDIA_WEB_URL`, un `DJANGO_SECRET_KEY` propio y las variables del proveedor de correo.
+## Base de datos y catálogo inicial
+
+La arquitectura completa (tablas, relaciones, índices, restricciones `CHECK`, seguridad RLS en Supabase y comandos de mantenimiento) está documentada en [docs/DATABASE.md](docs/DATABASE.md). En resumen:
+
+- **10 tablas relacionales** en el esquema `public`: `users`, `password_reset_tokens`, `crops`, `conditions`, `recommendations`, `farms`, `plots`, `diagnoses`, `feedback`, `expert_reviews`.
+- **RLS habilitado en las 10 tablas** sin políticas públicas para `anon`/`authenticated`, protegiendo la exposición desde la Data API de Supabase mientras el backend Node.js opera con la conexión directa de servidor (`pg`).
+- **Catálogo sembrado automáticamente**: `npm.cmd run seed:catalog` carga **33 cultivos** y **93 condiciones** desde [backend/outputs/class_mapping.json](backend/outputs/class_mapping.json).
 
 ## Verificación
 
-Desde `backend/`, instala `requirements-test.txt` con `uv pip install -r requirements-test.txt` dentro del entorno local y ejecuta `.\.venv\Scripts\python.exe -m pytest`. Desde `frontend/`, ejecuta `npm.cmd run lint` y `npm.cmd run build`.
+Desde `backend/`:
+
+```powershell
+npm.cmd run typecheck
+npm.cmd test
+npm.cmd run build
+```
+
+Desde `frontend/`:
+
+```powershell
+npm.cmd run lint
+npm.cmd run build
+```
