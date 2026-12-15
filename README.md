@@ -19,7 +19,7 @@ flowchart LR
 | --- | --- | --- |
 | `frontend/` | Interfaz web Next.js 16 + React 19 (SSR, auth por cookies HttpOnly, panel e historial) | [frontend/README.md](frontend/README.md) |
 | `backend/` | API REST Express/TypeScript, validación de imágenes (`sharp`), esquema SQL y pruebas Vitest | [backend/README.md](backend/README.md) |
-| `docs/` | Arquitectura de base de datos (Supabase/PostgreSQL) y contrato completo de la API | [docs/DATABASE.md](docs/DATABASE.md) · [docs/API.md](docs/API.md) |
+| `docs/` | Arquitectura de base de datos, contrato de API y checklist de pendientes | [docs/DATABASE.md](docs/DATABASE.md) · [docs/API.md](docs/API.md) · [docs/TAREAS_PENDIENTES.md](docs/TAREAS_PENDIENTES.md) |
 | `compose.yaml` | Orquestación Docker de `db` (PostgreSQL 16), `backend` y `frontend` | — |
 
 ## Requisitos previos
@@ -64,7 +64,7 @@ VERDIA_API_URL=http://127.0.0.1:8001/api/v1
 
 ## Cómo abrir y ejecutar en Windows (sin Docker)
 
-Abre **dos terminales** en PowerShell desde la raíz del proyecto:
+Abre **dos terminales** en PowerShell desde la raíz del proyecto (o **tres terminales** si también levantas el modelo de Machine Learning):
 
 ### Terminal 1 — Backend (puerto `8001`)
 
@@ -98,6 +98,36 @@ npm.cmd run dev
 ```
 
 Abre [http://localhost:3000](http://localhost:3000). Desde ahí puedes ir a `/register` para crear tu cuenta, iniciar sesión en `/login` y subir imágenes en `/analysis/new`.
+
+### Terminal 3 — Modelo de Machine Learning (API ONNX, puerto `8002`, opcional)
+
+El modelo de clasificación (PyTorch `efficientnet_b0` / `mobilenet_v3_large` / `resnet50` exportado a ONNX para **93 clases y 33 cultivos**) vive en el repositorio separado [`JoseOlannn/Vision-Artificial-Plants`](https://github.com/JoseOlannn/Vision-Artificial-Plants).
+
+1. Coloca `model.onnx` y `model_meta.json` (generados por `entrenamiento/src/export_onnx.py`) en `Vision-Artificial-Plants/api/models/`.
+2. En una tercera terminal de PowerShell, inicia la API FastAPI + ONNX Runtime:
+
+```powershell
+cd ..\Vision-Artificial-Plants\api
+uv venv --python 3.12 --cache-dir .uv-cache
+uv pip install --python .\.venv\Scripts\python.exe --cache-dir .uv-cache -r requirements.txt
+.\.venv\Scripts\uvicorn.exe app:app --host 127.0.0.1 --port 8002
+```
+
+Verifica su estado en `http://127.0.0.1:8002/health` (`model_configured: true`, `model_loaded: true`).
+
+3. En `backend/.env.local`, apunta el backend Node.js a la API del modelo y reinicia el backend:
+
+```env
+ML_API_URL=http://127.0.0.1:8002
+```
+
+4. Si ya tenías fotos subidas en estado `pending_model`, procésalas desde `backend/`:
+
+```powershell
+npm.cmd run reprocess
+```
+
+El contrato completo (`GET /health` y `POST /predict`) está detallado en [docs/API.md](docs/API.md).
 
 ## Arranque con Docker
 
