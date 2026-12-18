@@ -523,4 +523,46 @@ describe("Verdia Node.js API", () => {
     expect(confirmedDetail.body.validation_status).toBe("confirmed");
     expect(confirmedDetail.body.final_condition).toBe(predicted.id);
   });
+
+  it("passes plot crop_slug to ML predictor when uploading diagnosis with plot_id", async () => {
+    const cond = await createCondition("tomato__early_blight", 12);
+    const cropRes = await db.query<{ id: number }>(`SELECT id FROM crops WHERE slug = 'tomato'`);
+    const producer = await createUser("cropplot@example.test");
+    const farmRes = await db.query<{ id: number }>(
+      `INSERT INTO farms (owner_id, name) VALUES ($1, 'Invernadero') RETURNING id`,
+      [producer.id],
+    );
+    const plotRes = await db.query<{ id: number }>(
+      `INSERT INTO plots (farm_id, name, crop_id) VALUES ($1, 'Lote Tomate', $2) RETURNING id`,
+      [farmRes.rows[0].id, cropRes.rows[0].id],
+    );
+
+    const receivedCrops: Array<string | null | undefined> = [];
+    const capturingPredictor: PredictFn = async (_imagePath, options) => {
+      receivedCrops.push(options?.cropSlug);
+      return {
+        label: cond.unified_label,
+        confidence: 0.92,
+        top_k: [{ label: cond.unified_label, probability: 0.92 }],
+        status: "completed",
+        model_run: "efficientnet_b0",
+        model_is_smoke: false,
+      };
+    };
+
+    const { app } = createApp(db, { config, predictor: capturingPredictor });
+    const tokens = await loginAs(app, "cropplot@example.test");
+    const img = await createSampleImageBuffer();
+
+    const upload = await request(app)
+      .post("/api/v1/diagnoses")
+      .set("Authorization", `Bearer ${tokens.access}`)
+      .field("plot_id", String(plotRes.rows[0].id))
+      .attach("image", img, "tomato.png");
+
+    expect(upload.status).toBe(201);
+    expect(receivedCrops).toEqual(["tomato"]);
+    expect(upload.body.predicted_label).toBe("tomato__early_blight");
+    expect(upload.body.plot_name).toBe("Lote Tomate");
+  });
 });

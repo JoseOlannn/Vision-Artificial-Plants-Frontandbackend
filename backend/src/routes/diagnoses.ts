@@ -243,12 +243,19 @@ export function createDiagnosesRouter(
       const user = req.user!;
       let plotId: number | null = null;
       let plotName: string | null = null;
+      let cropSlug: string | null = null;
 
       if (options.plot_id) {
-        const plotRes = await db.query<{ id: number; name: string; owner_id: number }>(
-          `SELECT p.id, p.name, f.owner_id
+        const plotRes = await db.query<{
+          id: number;
+          name: string;
+          owner_id: number;
+          crop_slug: string | null;
+        }>(
+          `SELECT p.id, p.name, f.owner_id, cr.slug AS crop_slug
            FROM plots p
            JOIN farms f ON f.id = p.farm_id
+           LEFT JOIN crops cr ON cr.id = p.crop_id
            WHERE p.id = $1`,
           [options.plot_id],
         );
@@ -258,6 +265,7 @@ export function createDiagnosesRouter(
         }
         plotId = plot.id;
         plotName = plot.name;
+        cropSlug = plot.crop_slug;
       }
 
       let validated;
@@ -285,7 +293,7 @@ export function createDiagnosesRouter(
 
       let insertedRow: DiagnosisRow;
       try {
-        const evaluation = await evaluateDiagnosis(db, absPath, config, predictor);
+        const evaluation = await evaluateDiagnosis(db, absPath, config, predictor, { cropSlug });
         const inserted = await db.query<DiagnosisRow>(
           `INSERT INTO diagnoses (
              user_id, plot_id, image_path, status, predicted_condition_id,

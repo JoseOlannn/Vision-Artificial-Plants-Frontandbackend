@@ -18,7 +18,11 @@ export interface PredictionResult {
   model_is_smoke: boolean;
 }
 
-export type PredictFn = (imagePath: string) => Promise<PredictionResult>;
+export interface PredictOptions {
+  cropSlug?: string | null;
+}
+
+export type PredictFn = (imagePath: string, options?: PredictOptions) => Promise<PredictionResult>;
 
 export interface DiagnosisEvaluation {
   status: "pending_model" | "completed" | "needs_review" | "failed";
@@ -52,7 +56,7 @@ export async function checkModelHealth(config: AppConfig): Promise<boolean> {
 }
 
 export function createHttpPredictor(config: AppConfig): PredictFn {
-  return async (imagePath: string): Promise<PredictionResult> => {
+  return async (imagePath: string, options?: PredictOptions): Promise<PredictionResult> => {
     if (!config.mlApiUrl) {
       throw new InferenceUnavailable("No hay un modelo publicado disponible.");
     }
@@ -60,6 +64,9 @@ export function createHttpPredictor(config: AppConfig): PredictFn {
     const fileBuffer = await fs.readFile(imagePath);
     const form = new FormData();
     form.append("image", new Blob([new Uint8Array(fileBuffer)], { type: "image/jpeg" }), "leaf.jpg");
+    if (options?.cropSlug) {
+      form.append("crop", options.cropSlug);
+    }
 
     const headers: Record<string, string> = {};
     if (config.mlApiKey) {
@@ -114,9 +121,10 @@ export async function evaluateDiagnosis(
   imagePath: string,
   config: AppConfig,
   predictor: PredictFn = createHttpPredictor(config),
+  options?: PredictOptions,
 ): Promise<DiagnosisEvaluation> {
   try {
-    const result = await predictor(imagePath);
+    const result = await predictor(imagePath, options);
     const condRes = await db.query<{ id: number }>(
       `SELECT id FROM conditions WHERE unified_label = $1 LIMIT 1`,
       [result.label],

@@ -1,3 +1,4 @@
+import path from "node:path";
 import { env } from "../config/env.js";
 import { createDbClient } from "../db/client.js";
 import { evaluateDiagnosis } from "../services/inference.js";
@@ -9,17 +10,24 @@ async function main(): Promise<void> {
   let processed = 0;
 
   try {
-    const res = await db.query<{ id: number; image_path: string }>(
-      `SELECT id, image_path
-       FROM diagnoses
-       WHERE status = 'pending_model'
-       ORDER BY created_at ASC
+    const res = await db.query<{ id: number; image_path: string; crop_slug: string | null }>(
+      `SELECT d.id, d.image_path, cr.slug AS crop_slug
+       FROM diagnoses d
+       LEFT JOIN plots p ON p.id = d.plot_id
+       LEFT JOIN crops cr ON cr.id = p.crop_id
+       WHERE d.status = 'pending_model'
+       ORDER BY d.created_at ASC
        LIMIT $1`,
       [limit],
     );
 
     for (const row of res.rows) {
-      const outcome = await evaluateDiagnosis(db, row.image_path, env);
+      const absPath = path.isAbsolute(row.image_path)
+        ? row.image_path
+        : path.resolve(env.mediaRoot, row.image_path);
+      const outcome = await evaluateDiagnosis(db, absPath, env, undefined, {
+        cropSlug: row.crop_slug,
+      });
       await db.query(
         `UPDATE diagnoses
          SET status = $1,

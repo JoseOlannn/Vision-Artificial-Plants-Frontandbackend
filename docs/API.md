@@ -68,7 +68,7 @@ Antes de guardar en disco o enviar al modelo, toda imagen pasa por `sharp`:
 Cuando `ML_API_URL` está configurado en `backend/.env.local` (por ejemplo `http://127.0.0.1:8002` apuntando al servicio FastAPI + ONNX de `Vision-Artificial-Plants/api/` con `model.onnx` y `model_meta.json`):
 1. El endpoint `/api/v1/health` verifica `GET ${ML_API_URL}/health` para reportar `model_configured` y `model_loaded` (leyendo `model_loaded` del JSON de respuesta cuando está presente).
 2. Al subir un diagnóstico (o ejecutar `npm.cmd run reprocess`), el backend envía `POST ${ML_API_URL}/predict` con:
-   - `Content-Type: multipart/form-data`, campo `image` (archivo JPEG normalizado).
+   - `Content-Type: multipart/form-data`, campo `image` (archivo JPEG normalizado) y campo opcional `crop` (slug del cultivo de la parcela asociada, para restringir candidatos al cultivo).
    - Header opcional `X-API-Key: ${ML_API_KEY}` si `ML_API_KEY` está definido.
 3. Respuesta JSON esperada desde el servicio ML:
    ```json
